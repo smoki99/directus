@@ -25,6 +25,7 @@
 		"commander": "catalog:",
 		"get-port": "catalog:",
 		"lodash-es": "catalog:",
+		"tus-js-client": "catalog:"
 		"tsx": "catalog:",
 		"typescript": "catalog:",
 		"vite-tsconfig-paths": "catalog:",

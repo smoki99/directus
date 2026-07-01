@@ -3348,6 +3348,9 @@ importers:
       lodash-es:
         specifier: 'catalog:'
         version: 4.18.1
+      tus-js-client:
+        specifier: 'catalog:'
+        version: 4.3.1
       tsx:
         specifier: 'catalog:'
         version: 4.20.6
