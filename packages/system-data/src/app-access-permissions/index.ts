@@ -19,3 +19,4 @@ export const appAccessMinimalPermissions: Permission[] = [
 	...schemaPermissions,
 	...(permissions as unknown as DataPermission[]),
 ].map((row) => ({ ...defaults, ...row }) as Permission);
+
