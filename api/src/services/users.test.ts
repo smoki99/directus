@@ -481,5 +481,6 @@ describe('Integration Tests', () => {
 				await expect(service.acceptInvite('fake-token', 'Password123!')).rejects.toThrow(ForbiddenError);
 			});
 		});
+
 	});
 });
