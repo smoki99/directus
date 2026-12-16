@@ -1,7 +1,7 @@
 import { ForbiddenError, InvalidCredentialsError } from '@directus/errors';
 import { Router } from 'express';
 import { DirectusMCP } from '../../ai/mcp/index.js';
-import { isMcpOAuthEnvEnabled } from '../../ai/mcp/utils.js';
+import { mcpOAuthEnvEnabled } from '../../ai/mcp/utils.js';
 import checkIsLocked from '../../middleware/is-locked.js';
 import { SettingsService } from '../../services/settings.js';
 import asyncHandler from '../../utils/async-handler.js';
@@ -37,7 +37,7 @@ const mcpHandler = asyncHandler(async (req, res) => {
 		throw new ForbiddenError({ reason: 'MCP must be enabled' });
 	}
 
-	const oauthEnabled = isMcpOAuthEnvEnabled() && mcp_oauth_enabled === true;
+	const oauthEnabled = mcpOAuthEnvEnabled() && mcp_oauth_enabled === true;
 
 	if (req.accountability?.oauth && !oauthEnabled) {
 		throw new ForbiddenError({ reason: 'MCP OAuth must be enabled' });
