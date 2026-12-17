@@ -53,6 +53,15 @@ const requests = [
 		params: { method: 'POST', originalUrl: graphQlUrl, accountability, body: { query: 'query { test { name } }' } },
 		key: '358336a2c61f7ea2b41b5c1566bbebe692be601d',
 	},
+	{
+		name: 'a share request',
+		params: {
+			method,
+			originalUrl: restUrl,
+			accountability: { user: null, share: '11111111-1111-1111-1111-111111111111' },
+		},
+		key: '442ab20e367c8c6a9f996e9bbccd844b8dd2de12',
+	},
 ];
 
 const cases = requests.map(({ name, params, key }) => [name, params, key]);
@@ -108,5 +117,37 @@ describe('get cache key', () => {
 		expect(getCacheKey(postReq1)).not.toEqual(getCacheKey(postReq2));
 		expect(getCacheKey(req1)).toEqual(getCacheKey(postReq1));
 		expect(getCacheKey(req2)).toEqual(getCacheKey(postReq2));
+	});
+
+	describe('share scoping', () => {
+		const shareA = '11111111-1111-1111-1111-111111111111';
+		const shareB = '22222222-2222-2222-2222-222222222222';
+
+		// Cast needed: Express Request has many required fields getCacheKey doesn't read
+		const anonReq = { method, originalUrl: restUrl } as unknown as Request;
+		const shareAReq = { method, originalUrl: restUrl, accountability: { user: null, share: shareA } } as unknown as Request;
+		const userReq = { method, originalUrl: restUrl, accountability } as unknown as Request;
+
+		test('two different shares on the same URL produce different keys', () => {
+			const shareBReq = { method, originalUrl: restUrl, accountability: { user: null, share: shareB } } as unknown as Request;
+			expect(getCacheKey(shareAReq)).not.toEqual(getCacheKey(shareBReq));
+		});
+
+		test('a share request does not collide with an anonymous request on the same URL', () => {
+			expect(getCacheKey(shareAReq)).not.toEqual(getCacheKey(anonReq));
+		});
+
+		test('a share request does not collide with an authenticated user on the same URL', () => {
+			expect(getCacheKey(shareAReq)).not.toEqual(getCacheKey(userReq));
+		});
+
+		test('anonymous requests continue to share a bucket with each other', () => {
+			const anonReq2 = { method, originalUrl: restUrl } as unknown as Request;
+			expect(getCacheKey(anonReq)).toEqual(getCacheKey(anonReq2));
+		});
+
+		test('the same share token hitting the same URL hits the same bucket', () => {
+			expect(getCacheKey(shareAReq)).toEqual(getCacheKey(shareAReq));
+		});
 	});
 });

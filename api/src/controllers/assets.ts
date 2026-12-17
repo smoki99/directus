@@ -185,7 +185,7 @@ router.get(
 			}
 		}
 
-		const { stream, file, stat } = await service.getAsset(id, transformation, range);
+		const { stream, file, stat } = await service.getAsset(id, transformation, range, true);
 
 		const filename = req.params['filename'] ?? file.filename_download;
 		res.attachment(filename);
@@ -221,18 +221,21 @@ router.get(
 			return res.end();
 		}
 
+		// The stream is deferred, so HEAD requests never open (or leave behind) an unconsumed stream
+		const fileStream = typeof stream === 'function' ? await stream() : stream;
+
 		let isDataSent = false;
 
-		stream.on('data', (chunk) => {
+		fileStream.on('data', (chunk) => {
 			isDataSent = true;
 			res.write(chunk);
 		});
 
-		stream.on('end', () => {
+		fileStream.on('end', () => {
 			res.end();
 		});
 
-		stream.on('error', (e) => {
+		fileStream.on('error', (e) => {
 			logger.error(e, `Couldn't stream file ${file.id} to the client`);
 
 			if (!isDataSent) {

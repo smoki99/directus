@@ -1,3 +1,4 @@
+import { FailedValidationException } from '@directus/exceptions';
 import type { Filter } from '@directus/types';
 import { defineOperationApi, validatePayload } from '@directus/utils';
 
@@ -12,7 +13,12 @@ export default defineOperationApi<Options>({
 		const errors = validatePayload(filter, data, { requireAll: true });
 
 		if (errors.length > 0) {
-			throw errors;
+			// sanitize and format errors; never leak raw validation errors into the response
+			const validationErrors = errors
+				.map((error) => error.details.map((details) => new FailedValidationException(details)))
+				.flat();
+
+			throw validationErrors;
 		} else {
 			return null;
 		}

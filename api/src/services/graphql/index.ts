@@ -87,6 +87,7 @@ import { GraphQLHash } from './types/hash.js';
 import { GraphQLStringOrFloat } from './types/string-or-float.js';
 import { GraphQLVoid } from './types/void.js';
 import { addPathToValidationError } from './utils/add-path-to-validation-error.js';
+import { dedupeRelationalResolver, dedupeResolver } from './utils/dedupe-resolvers.js';
 import processError from './utils/process-error.js';
 
 const validationRules = Array.from(specifiedRules);
@@ -987,11 +988,7 @@ export class GraphQLService {
 						: new GraphQLNonNull(
 								new GraphQLList(new GraphQLNonNull(ReadCollectionTypes[collection.collection]!.getType()))
 						  ),
-					resolve: async ({ info, context }: { info: GraphQLResolveInfo; context: Record<string, any> }) => {
-						const result = await self.resolveQuery(info);
-						context['data'] = result;
-						return result;
-					},
+					resolve: dedupeRelationalResolver(async ({ info }) => self.resolveQuery(info)),
 				};
 
 				if (collection.singleton === false) {
@@ -1041,12 +1038,7 @@ export class GraphQLService {
 							type: new GraphQLList(GraphQLString),
 						},
 					},
-					resolve: async ({ info, context }: { info: GraphQLResolveInfo; context: Record<string, any> }) => {
-						const result = await self.resolveQuery(info);
-						context['data'] = result;
-
-						return result;
-					},
+					resolve: dedupeRelationalResolver(async ({ info }) => self.resolveQuery(info)),
 				});
 
 				if (collection.singleton === false) {
@@ -1056,11 +1048,7 @@ export class GraphQLService {
 						args: {
 							id: new GraphQLNonNull(GraphQLID),
 						},
-						resolve: async ({ info, context }: { info: GraphQLResolveInfo; context: Record<string, any> }) => {
-							const result = await self.resolveQuery(info);
-							context['data'] = result;
-							return result;
-						},
+						resolve: dedupeRelationalResolver(async ({ info }) => self.resolveQuery(info)),
 					});
 				}
 			}
@@ -1955,6 +1943,47 @@ export class GraphQLService {
 		}
 
 		/** Globally available query */
+		if (env['OPENAPI_ENABLED'] !== false) {
+			schemaComposer.Query.addFields({
+				server_specs_oas: {
+					type: GraphQLJSON,
+					resolve: dedupeResolver(
+						async () => {
+							const service = new SpecificationService({ schema: this.schema, accountability: this.accountability });
+							return await service.oas.generate();
+						},
+						'server_specs_oas'
+					),
+				},
+			});
+		}
+
+		if (env['GRAPHQL_INTROSPECTION'] !== false) {
+			schemaComposer.Query.addFields({
+				server_specs_graphql: {
+					type: GraphQLString,
+					args: {
+						scope: new GraphQLEnumType({
+							name: 'graphql_sdl_scope',
+							values: {
+								items: { value: 'items' },
+								system: { value: 'system' },
+							},
+						}),
+					},
+					resolve: dedupeResolver(async (_, args) => {
+						const service = new GraphQLService({
+							schema: this.schema,
+							accountability: this.accountability,
+							scope: args['scope'] ?? 'items',
+						});
+
+						return service.getSchema('sdl');
+					}),
+				},
+			});
+		}
+
 		schemaComposer.Query.addFields({
 			extensions: {
 				type: schemaComposer.createObjectTC({
@@ -1977,59 +2006,37 @@ export class GraphQLService {
 					};
 				},
 			},
-			server_specs_oas: {
-				type: GraphQLJSON,
-				resolve: async () => {
-					const service = new SpecificationService({ schema: this.schema, accountability: this.accountability });
-					return await service.oas.generate();
-				},
-			},
-			server_specs_graphql: {
-				type: GraphQLString,
-				args: {
-					scope: new GraphQLEnumType({
-						name: 'graphql_sdl_scope',
-						values: {
-							items: { value: 'items' },
-							system: { value: 'system' },
-						},
-					}),
-				},
-				resolve: async (_, args) => {
-					const service = new GraphQLService({
-						schema: this.schema,
-						accountability: this.accountability,
-						scope: args['scope'] ?? 'items',
-					});
-
-					return service.getSchema('sdl');
-				},
-			},
 			server_ping: {
 				type: GraphQLString,
 				resolve: () => 'pong',
 			},
 			server_info: {
 				type: ServerInfo,
-				resolve: async () => {
-					const service = new ServerService({
-						accountability: this.accountability,
-						schema: this.schema,
-					});
+				resolve: dedupeResolver(
+					async () => {
+						const service = new ServerService({
+							accountability: this.accountability,
+							schema: this.schema,
+						});
 
-					return await service.serverInfo();
-				},
+						return await service.serverInfo();
+					},
+					'server_info'
+				),
 			},
 			server_health: {
 				type: GraphQLJSON,
-				resolve: async () => {
-					const service = new ServerService({
-						accountability: this.accountability,
-						schema: this.schema,
-					});
+				resolve: dedupeResolver(
+					async () => {
+						const service = new ServerService({
+							accountability: this.accountability,
+							schema: this.schema,
+						});
 
-					return await service.health();
-				},
+						return await service.health();
+					},
+					'server_health'
+				),
 			},
 		});
 
@@ -2419,14 +2426,17 @@ export class GraphQLService {
 			schemaComposer.Query.addFields({
 				collections: {
 					type: new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(Collection.getType()))),
-					resolve: async () => {
-						const collectionsService = new CollectionsService({
-							accountability: this.accountability,
-							schema: this.schema,
-						});
+					resolve: dedupeResolver(
+						async () => {
+							const collectionsService = new CollectionsService({
+								accountability: this.accountability,
+								schema: this.schema,
+							});
 
-						return await collectionsService.readByQuery();
-					},
+							return await collectionsService.readByQuery();
+						},
+						'directus_collections'
+					),
 				},
 
 				collections_by_name: {
@@ -2434,14 +2444,14 @@ export class GraphQLService {
 					args: {
 						name: new GraphQLNonNull(GraphQLString),
 					},
-					resolve: async (_, args) => {
+					resolve: dedupeResolver(async (_, args) => {
 						const collectionsService = new CollectionsService({
 							accountability: this.accountability,
 							schema: this.schema,
 						});
 
 						return await collectionsService.readOne(args['name']);
-					},
+					}),
 				},
 			});
 		}
@@ -2488,28 +2498,31 @@ export class GraphQLService {
 			schemaComposer.Query.addFields({
 				fields: {
 					type: new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(Field.getType()))),
-					resolve: async () => {
-						const service = new FieldsService({
-							accountability: this.accountability,
-							schema: this.schema,
-						});
+					resolve: dedupeResolver(
+						async () => {
+							const service = new FieldsService({
+								accountability: this.accountability,
+								schema: this.schema,
+							});
 
-						return await service.readAll();
-					},
+							return await service.readAll();
+						},
+						'directus_fields'
+					),
 				},
 				fields_in_collection: {
 					type: new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(Field.getType()))),
 					args: {
 						collection: new GraphQLNonNull(GraphQLString),
 					},
-					resolve: async (_, args) => {
+					resolve: dedupeResolver(async (_, args) => {
 						const service = new FieldsService({
 							accountability: this.accountability,
 							schema: this.schema,
 						});
 
 						return await service.readAll(args['collection']);
-					},
+					}),
 				},
 				fields_by_name: {
 					type: Field,
@@ -2517,14 +2530,14 @@ export class GraphQLService {
 						collection: new GraphQLNonNull(GraphQLString),
 						field: new GraphQLNonNull(GraphQLString),
 					},
-					resolve: async (_, args) => {
+					resolve: dedupeResolver(async (_, args) => {
 						const service = new FieldsService({
 							accountability: this.accountability,
 							schema: this.schema,
 						});
 
 						return await service.readOne(args['collection'], args['field']);
-					},
+					}),
 				},
 			});
 		}
@@ -2562,28 +2575,31 @@ export class GraphQLService {
 			schemaComposer.Query.addFields({
 				relations: {
 					type: new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(Relation.getType()))),
-					resolve: async () => {
-						const service = new RelationsService({
-							accountability: this.accountability,
-							schema: this.schema,
-						});
+					resolve: dedupeResolver(
+						async () => {
+							const service = new RelationsService({
+								accountability: this.accountability,
+								schema: this.schema,
+							});
 
-						return await service.readAll();
-					},
+							return await service.readAll();
+						},
+						'directus_relations'
+					),
 				},
 				relations_in_collection: {
 					type: new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(Relation.getType()))),
 					args: {
 						collection: new GraphQLNonNull(GraphQLString),
 					},
-					resolve: async (_, args) => {
+					resolve: dedupeResolver(async (_, args) => {
 						const service = new RelationsService({
 							accountability: this.accountability,
 							schema: this.schema,
 						});
 
 						return await service.readAll(args['collection']);
-					},
+					}),
 				},
 				relations_by_name: {
 					type: Relation,
@@ -2591,14 +2607,14 @@ export class GraphQLService {
 						collection: new GraphQLNonNull(GraphQLString),
 						field: new GraphQLNonNull(GraphQLString),
 					},
-					resolve: async (_, args) => {
+					resolve: dedupeResolver(async (_, args) => {
 						const service = new RelationsService({
 							accountability: this.accountability,
 							schema: this.schema,
 						});
 
 						return await service.readOne(args['collection'], args['field']);
-					},
+					}),
 				},
 			});
 		}
@@ -2791,7 +2807,7 @@ export class GraphQLService {
 			schemaComposer.Query.addFields({
 				users_me: {
 					type: ReadCollectionTypes['directus_users']!,
-					resolve: async (_, args, __, info) => {
+					resolve: dedupeResolver(async (_, args, __, info) => {
 						if (!this.accountability?.user) return null;
 						const service = new UsersService({ schema: this.schema, accountability: this.accountability });
 
@@ -2803,7 +2819,7 @@ export class GraphQLService {
 						const query = this.getQuery(args, selections || [], info.variableValues);
 
 						return await service.readOne(this.accountability.user, query);
-					},
+					}),
 				},
 			});
 		}

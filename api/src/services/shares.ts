@@ -1,7 +1,7 @@
 import argon2 from 'argon2';
 import jwt from 'jsonwebtoken';
 import env from '../env.js';
-import { ForbiddenException, InvalidCredentialsException } from '../exceptions/index.js';
+import { ForbiddenException, InvalidCredentialsException, InvalidPayloadException } from '../exceptions/index.js';
 import type {
 	AbstractServiceOptions,
 	DirectusTokenPayload,
@@ -36,6 +36,37 @@ export class SharesService extends ItemsService {
 	override async createOne(data: Partial<Item>, opts?: MutationOptions): Promise<PrimaryKey> {
 		await this.authorizationService.checkAccess('share', data['collection'], data['item']);
 		return super.createOne(data, opts);
+	}
+
+	override async updateMany(keys: PrimaryKey[], data: Partial<Item>, opts?: MutationOptions): Promise<PrimaryKey[]> {
+		if ('user_created' in data) {
+			throw new InvalidPayloadException(`You can't change the "user_created" value manually`);
+		}
+
+		// Guard against reassigning a share to a collection/item the accountability has no share access to
+		if (('item' in data || 'collection' in data) && this.accountability) {
+			const shareRows: { collection: string; item: string }[] =
+				'item' in data && 'collection' in data
+					? [{ collection: data['collection'] as string, item: data['item'] as string }]
+					: await this.knex
+							.select('collection', 'item')
+							.from('directus_shares')
+							.whereIn('id', keys);
+
+			const itemsByCollection = new Map<string, Set<PrimaryKey>>();
+
+			for (const share of shareRows) {
+				const collection = 'collection' in data ? (data['collection'] as string) : share['collection'];
+				const item = 'item' in data ? (data['item'] as string) : share['item'];
+				itemsByCollection.set(collection, (itemsByCollection.get(collection) ?? new Set()).add(item));
+			}
+
+			for (const [collection, items] of itemsByCollection) {
+				await this.authorizationService.checkAccess('share', collection, [...items]);
+			}
+		}
+
+		return super.updateMany(keys, data, opts);
 	}
 
 	async login(payload: Record<string, any>): Promise<LoginResult> {

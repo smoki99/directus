@@ -19,7 +19,7 @@
 		<v-list-item href="https://github.com/directus/directus/releases" class="version">
 			<v-list-item-icon><v-icon name="directus" /></v-list-item-icon>
 			<v-list-item-content>
-				<v-text-overflow class="version" :text="`Directus ${version}`" />
+				<v-text-overflow class="version" :text="`Directus ${info.directus?.version}`" />
 			</v-list-item-content>
 		</v-list-item>
 	</v-list>
@@ -28,10 +28,11 @@
 <script lang="ts">
 import { computed, defineComponent } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useServerStore } from '@/stores/server';
 
 export default defineComponent({
 	setup() {
-		const version = __DIRECTUS_VERSION__;
+		const { info } = useServerStore();
 
 		const { t } = useI18n();
 
@@ -88,7 +89,7 @@ export default defineComponent({
 			];
 		});
 
-		return { version, navItems, externalItems };
+		return { info, navItems, externalItems };
 	},
 });
 </script>

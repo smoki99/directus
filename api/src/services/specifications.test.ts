@@ -1,3 +1,4 @@
+import { version as pkgVersion } from '../utils/package.js';
 import type { Knex } from 'knex';
 import knex from 'knex';
 import { createTracker, MockClient, Tracker } from 'knex-mock-client';
@@ -5,6 +6,10 @@ import type { MockedFunction } from 'vitest';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CollectionsService, FieldsService, RelationsService, SpecificationService } from '../../src/services/index.js';
 import type { Collection } from '../types/index.js';
+
+// argon2's native binding is unavailable in the test environment; it's only pulled in
+// transitively through the services barrel import
+vi.mock('argon2', () => ({ default: { hash: vi.fn(), verify: vi.fn() } }));
 
 class Client_PG extends MockClient {}
 
@@ -33,6 +38,17 @@ describe('Integration Tests', () => {
 						schema: { collections: {}, relations: [] },
 						accountability: { role: 'admin', admin: true },
 					});
+				});
+
+				it('uses a hashed version for info.version', async () => {
+					vi.spyOn(CollectionsService.prototype, 'readByQuery').mockResolvedValue([]);
+					vi.spyOn(FieldsService.prototype, 'readAll').mockResolvedValue([]);
+					vi.spyOn(RelationsService.prototype, 'readAll').mockResolvedValue([]);
+
+					const spec = await service.oas.generate();
+
+					expect(spec.info?.version).not.toEqual(pkgVersion);
+					expect(spec.info?.version).toMatch(/^[0-9a-f]{40}$/);
 				});
 
 				describe('schema', () => {

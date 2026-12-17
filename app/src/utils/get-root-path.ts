@@ -24,3 +24,16 @@ export function extract(path: string) {
 	const rootPath = parts.slice(0, adminIndex).join('/') + '/';
 	return rootPath;
 }
+
+/**
+ * Extract the path of the admin app from a given input path/url
+ *
+ * @param path - Path or URL string of the current page
+ * @returns - Root URL of the Directus instance
+ */
+export function extractPath(path: string) {
+	const parts = path.split('/');
+	const adminIndex = parts.indexOf('admin');
+	const rootPath = '/' + parts.slice(adminIndex + 1).join('/');
+	return rootPath;
+}

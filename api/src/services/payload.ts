@@ -1,10 +1,9 @@
 import type { Accountability, Query, SchemaOverview } from '@directus/types';
 import { parseJSON, toArray } from '@directus/utils';
 import { format, isValid, parseISO } from 'date-fns';
-import flat from 'flat';
 import Joi from 'joi';
 import type { Knex } from 'knex';
-import { clone, cloneDeep, isNil, isObject, isPlainObject, omit, pick } from 'lodash-es';
+import { clone, cloneDeep, isNil, isObject, isPlainObject, omit } from 'lodash-es';
 import { v4 as uuid } from 'uuid';
 import { parse as wktToGeoJSON } from 'wellknown';
 import type { Helpers } from '../database/helpers/index.js';
@@ -195,7 +194,7 @@ export class PayloadService {
 		}
 
 		if (action === 'read') {
-			this.processAggregates(processedPayload);
+			await this.processAggregates(processedPayload);
 		}
 
 		if (Array.isArray(payload)) {
@@ -205,13 +204,36 @@ export class PayloadService {
 		return processedPayload[0]!;
 	}
 
-	processAggregates(payload: Partial<Item>[]) {
+	async processAggregates(payload: Partial<Item>[]) {
 		const aggregateKeys = Object.keys(payload[0]!).filter((key) => key.includes('->'));
+
+		const fieldEntries = this.schema.collections[this.collection]!.fields;
 
 		if (aggregateKeys.length) {
 			for (const item of payload) {
-				Object.assign(item, flat.unflatten(pick(item, aggregateKeys), { delimiter: '->' }));
-				aggregateKeys.forEach((key) => delete item[key]);
+				for (const key of aggregateKeys) {
+					// Ignore keys that are not present on this particular item
+					if (key in item === false) continue;
+
+					const [operation, fieldName] = key.split('->') as [string, string];
+
+					const aggregateResult = { [fieldName]: item[key] };
+
+					const fieldEntry = fieldEntries[fieldName];
+
+					// Run aggregate results through the field transformers (eg `conceal` redaction),
+					// so concealed fields can't leak their values through aggregates
+					if (fieldEntry && (fieldEntry.special?.length ?? 0) > 0) {
+						const newValue = await this.processField(fieldEntry, aggregateResult, 'read', this.accountability);
+
+						if (newValue !== undefined) aggregateResult[fieldName] = newValue;
+					}
+
+					if (!isPlainObject(item[operation])) item[operation] = {};
+
+					item[operation][fieldName] = aggregateResult[fieldName];
+					delete item[key];
+				}
 			}
 		}
 	}

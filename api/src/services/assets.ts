@@ -36,8 +36,9 @@ export class AssetsService {
 	async getAsset(
 		id: string,
 		transformation: TransformationParams,
-		range?: Range
-	): Promise<{ stream: Readable; file: any; stat: Stat }> {
+		range?: Range,
+		deferStream?: boolean
+	): Promise<{ stream: Readable | (() => Promise<Readable>); file: any; stat: Stat }> {
 		const storage = await getStorage();
 
 		const publicSettings = await this.knex
@@ -124,8 +125,10 @@ export class AssetsService {
 			}
 
 			if (exists) {
+				const assetStream = () => storage.location(file.storage).read(assetFilename, range);
+
 				return {
-					stream: await storage.location(file.storage).read(assetFilename, range),
+					stream: deferStream ? assetStream : await assetStream(),
 					file,
 					stat: await storage.location(file.storage).stat(assetFilename),
 				};
@@ -155,8 +158,6 @@ export class AssetsService {
 				});
 			}
 
-			const readStream = await storage.location(file.storage).read(file.filename_disk, range);
-
 			const transformer = sharp({
 				limitInputPixels: Math.pow(env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION'], 2),
 				sequentialRead: true,
@@ -171,6 +172,10 @@ export class AssetsService {
 
 			transforms.forEach(([method, ...args]) => (transformer[method] as any).apply(transformer, args));
 
+			// Only read the stream after the transforms have been validated and applied by sharp,
+			// so malformed transformations fail before any stream is opened
+			const readStream = await storage.location(file.storage).read(file.filename_disk, range);
+
 			readStream.on('error', (e: Error) => {
 				logger.error(e, `Couldn't transform file ${file.id}`);
 				readStream.unpipe(transformer);
@@ -178,15 +183,17 @@ export class AssetsService {
 
 			await storage.location(file.storage).write(assetFilename, readStream.pipe(transformer), type);
 
+			const assetStream = () => storage.location(file.storage).read(assetFilename, range);
+
 			return {
-				stream: await storage.location(file.storage).read(assetFilename, range),
+				stream: deferStream ? assetStream : await assetStream(),
 				stat: await storage.location(file.storage).stat(assetFilename),
 				file,
 			};
 		} else {
-			const readStream = await storage.location(file.storage).read(file.filename_disk, range);
+			const assetStream = () => storage.location(file.storage).read(file.filename_disk, range);
 			const stat = await storage.location(file.storage).stat(file.filename_disk);
-			return { stream: readStream, file, stat };
+			return { stream: deferStream ? assetStream : await assetStream(), file, stat };
 		}
 	}
 }

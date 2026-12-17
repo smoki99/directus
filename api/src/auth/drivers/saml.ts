@@ -8,7 +8,7 @@ import getDatabase from '../../database/index.js';
 import emitter from '../../emitter.js';
 import env from '../../env.js';
 import { RecordNotUniqueException } from '../../exceptions/database/record-not-unique.js';
-import { InvalidCredentialsException, InvalidProviderException } from '../../exceptions/index.js';
+import { InvalidCredentialsException, InvalidPayloadException, InvalidProviderException } from '../../exceptions/index.js';
 import logger from '../../logger.js';
 import { respond } from '../../middleware/respond.js';
 import { AuthenticationService } from '../../services/authentication.js';
@@ -16,6 +16,7 @@ import { UsersService } from '../../services/users.js';
 import type { AuthDriverOptions, User } from '../../types/index.js';
 import asyncHandler from '../../utils/async-handler.js';
 import { getConfigFromEnv } from '../../utils/get-config-from-env.js';
+import { resolveLoginRedirect } from '../utils/resolve-login-redirect.js';
 import { LocalAuthDriver } from './local.js';
 
 // Register the samlify schema validator
@@ -120,7 +121,16 @@ export function createSAMLAuthRouter(providerName: string) {
 			const parsedUrl = new URL(url);
 
 			if (req.query['redirect']) {
-				parsedUrl.searchParams.append('RelayState', req.query['redirect'] as string);
+				let redirect = req.query['redirect'] as string;
+
+				try {
+					redirect = resolveLoginRedirect(redirect, { provider: providerName });
+				} catch (e) {
+					logger.error(e, `[SAML] Error during login redirect resolution`);
+					throw new InvalidPayloadException(`Url "${redirect}" can't be used to redirect after login.`);
+				}
+
+				parsedUrl.searchParams.append('RelayState', redirect);
 			}
 
 			return res.redirect(parsedUrl.toString());
@@ -152,7 +162,16 @@ export function createSAMLAuthRouter(providerName: string) {
 		'/acs',
 		express.urlencoded({ extended: false }),
 		asyncHandler(async (req, res, next) => {
-			const relayState: string | undefined = req.body?.RelayState;
+			let redirect: string | undefined = req.body?.RelayState;
+
+			if (redirect) {
+				try {
+					redirect = resolveLoginRedirect(redirect, { provider: providerName });
+				} catch (e) {
+					logger.error(e, `[SAML] Error during login redirect resolution`);
+					throw new InvalidPayloadException(`Url "${redirect}" can't be used to redirect after login.`);
+				}
+			}
 
 			try {
 				const { sp, idp } = getAuthProvider(providerName) as SAMLAuthDriver;
@@ -169,14 +188,14 @@ export function createSAMLAuthRouter(providerName: string) {
 					},
 				};
 
-				if (relayState) {
+				if (redirect) {
 					res.cookie(env['REFRESH_TOKEN_COOKIE_NAME'], refreshToken, COOKIE_OPTIONS);
-					return res.redirect(relayState);
+					return res.redirect(redirect);
 				}
 
 				return next();
 			} catch (error: any) {
-				if (relayState) {
+				if (redirect) {
 					let reason = 'UNKNOWN_EXCEPTION';
 
 					if (error instanceof BaseException) {
@@ -185,7 +204,7 @@ export function createSAMLAuthRouter(providerName: string) {
 						logger.warn(error, `[SAML] Unexpected error during SAML login`);
 					}
 
-					return res.redirect(`${relayState.split('?')[0]}?reason=${reason}`);
+					return res.redirect(`${redirect.split('?')[0]}?reason=${reason}`);
 				}
 
 				logger.warn(error, `[SAML] Unexpected error during SAML login`);

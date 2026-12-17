@@ -13,6 +13,7 @@ export function getCacheKey(req: Request): string {
 		user: req.accountability?.user || null,
 		path,
 		query: isGraphQl ? getGraphqlQueryAndVariables(req) : req.sanitizedQuery,
+		...(req.accountability?.share && { share: req.accountability.share }),
 	};
 
 	const key = hash(info);

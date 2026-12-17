@@ -1,5 +1,6 @@
 import type {
 	Aggregate,
+	Accountability,
 	ClientFilterOperator,
 	FieldFunction,
 	FieldOverview,
@@ -35,7 +36,7 @@ export default function applyQuery(
 	dbQuery: Knex.QueryBuilder,
 	query: Query,
 	schema: SchemaOverview,
-	options?: { aliasMap?: AliasMap; isInnerQuery?: boolean; hasMultiRelationalSort?: boolean | undefined }
+	options?: { aliasMap?: AliasMap; isInnerQuery?: boolean; hasMultiRelationalSort?: boolean | undefined; accountability?: Accountability | null }
 ) {
 	const aliasMap: AliasMap = options?.aliasMap ?? Object.create(null);
 	let hasMultiRelationalFilter = false;
@@ -55,7 +56,7 @@ export default function applyQuery(
 	}
 
 	if (query.search) {
-		applySearch(schema, dbQuery, query.search, collection);
+		applySearch(schema, dbQuery, query.search, collection, options?.accountability);
 	}
 
 	if (query.group) {
@@ -751,15 +752,38 @@ export function applyFilter(
 	}
 }
 
-export async function applySearch(
+export function applySearch(
 	schema: SchemaOverview,
 	dbQuery: Knex.QueryBuilder,
 	searchQuery: string,
-	collection: string
-): Promise<void> {
-	const fields = Object.entries(schema.collections[collection]!.fields);
+	collection: string,
+	accountability?: Accountability | null
+): void {
+	let fields = Object.entries(schema.collections[collection]!.fields);
+
+	// Fields with the `conceal` special must never be part of a search query,
+	// as that would allow deducing their values through a search oracle
+	fields = fields.filter(([_name, field]) => field.special?.includes('conceal') !== true);
+
+	// Restrict the search to fields the accountability is allowed to read, so that
+	// fields they can't read can't widen the search results
+	if (accountability && accountability.admin !== true) {
+		const permission = accountability.permissions?.find(
+			(permission) => permission.collection === collection && permission.action === 'read'
+		);
+		const allowedFields = permission?.fields ?? [];
+
+		if (allowedFields.includes('*') === false) {
+			fields = fields.filter(([name]) => allowedFields.includes(name));
+		}
+	}
 
 	dbQuery.andWhere(function () {
+		if (fields.length === 0) {
+			this.orWhereRaw('1 = 0');
+			return;
+		}
+
 		fields.forEach(([name, field]) => {
 			if (['text', 'string'].includes(field.type)) {
 				this.orWhereRaw(`LOWER(??) LIKE ?`, [`${collection}.${name}`, `%${searchQuery.toLowerCase()}%`]);

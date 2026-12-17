@@ -44,6 +44,7 @@
 import { useI18n } from 'vue-i18n';
 import { defineComponent, nextTick, onMounted, ref, watch } from 'vue';
 import { useTFASetup } from '@/composables/use-tfa-setup';
+import { useSafeRedirect } from '@/composables/use-safe-redirect';
 import { useAppStore } from '@/stores/app';
 import { useUserStore } from '@/stores/user';
 import { router } from '@/router';
@@ -55,11 +56,21 @@ export default defineComponent({
 		const appStore = useAppStore();
 		const userStore = useUserStore();
 
+		const { redirect, resolveRedirect } = useSafeRedirect();
+
 		const inputOTP = ref<any>(null);
 
 		onMounted(() => {
 			if (appStore.authenticated === false) {
 				router.push('/login');
+			}
+
+			// Validate redirect in the background
+			if (router.currentRoute.value.query.redirect) {
+				resolveRedirect(
+					router.currentRoute.value.query.redirect as string,
+					router.currentRoute.value.query.provider as string | undefined
+				);
 			}
 		});
 
@@ -96,8 +107,14 @@ export default defineComponent({
 			await enableTFA();
 
 			if (error.value === null) {
-				const redirectQuery = router.currentRoute.value.query.redirect as string;
-				router.push(redirectQuery || (userStore.currentUser as User)?.last_page || '/login');
+				const fallback = (userStore.currentUser as User)?.last_page || '/login';
+
+				// If the redirect was validated as an absolute URL (public URL will be relative), navigate via window.location
+				if (redirect.value && /^(https?:)?\/\//.test(redirect.value)) {
+					window.location.href = redirect.value;
+				} else {
+					router.push(redirect.value ?? fallback);
+				}
 			} else {
 				(inputOTP.value.$el as HTMLElement).querySelector('input')!.focus();
 			}

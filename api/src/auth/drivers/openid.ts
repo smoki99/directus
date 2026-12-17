@@ -14,6 +14,7 @@ import { RecordNotUniqueException } from '../../exceptions/database/record-not-u
 import {
 	InvalidConfigException,
 	InvalidCredentialsException,
+	InvalidPayloadException,
 	InvalidProviderException,
 	InvalidTokenException,
 	ServiceUnavailableException,
@@ -28,6 +29,7 @@ import { getConfigFromEnv } from '../../utils/get-config-from-env.js';
 import { getIPFromReq } from '../../utils/get-ip-from-req.js';
 import { getMilliseconds } from '../../utils/get-milliseconds.js';
 import { Url } from '../../utils/url.js';
+import { resolveLoginRedirect } from '../utils/resolve-login-redirect.js';
 import { LocalAuthDriver } from './local.js';
 
 export class OpenIDAuthDriver extends LocalAuthDriver {
@@ -301,9 +303,17 @@ export function createOpenIDAuthRouter(providerName: string): Router {
 			const provider = getAuthProvider(providerName) as OpenIDAuthDriver;
 			const codeVerifier = provider.generateCodeVerifier();
 			const prompt = !!req.query['prompt'];
+			let redirect = req.query['redirect'];
+
+			try {
+				redirect = resolveLoginRedirect(redirect, { provider: providerName });
+			} catch (e) {
+				logger.error(e, `[OpenID] Error during login redirect resolution`);
+				throw new InvalidPayloadException(`Url "${redirect}" can't be used to redirect after login.`);
+			}
 
 			const token = jwt.sign(
-				{ verifier: codeVerifier, redirect: req.query['redirect'], prompt },
+				{ verifier: codeVerifier, redirect, prompt },
 				env['SECRET'] as string,
 				{
 					expiresIn: '5m',

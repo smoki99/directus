@@ -1,3 +1,4 @@
+import type { SchemaOverview } from '@directus/types';
 import type { Knex } from 'knex';
 import knex from 'knex';
 import { MockClient, Tracker, createTracker } from 'knex-mock-client';
@@ -10,6 +11,10 @@ import { PayloadService } from '../../src/services/index.js';
 vi.mock('../../src/database/index', () => ({
 	getDatabaseClient: vi.fn().mockReturnValue('postgres'),
 }));
+
+// argon2's native binding is unavailable in the test environment; it's only pulled in
+// transitively through the services barrel import
+vi.mock('argon2', () => ({ default: { hash: vi.fn(), verify: vi.fn() } }));
 
 describe('Integration Tests', () => {
 	let db: MockedFunction<Knex>;
@@ -252,6 +257,92 @@ describe('Integration Tests', () => {
 						},
 					]);
 				});
+			});
+		});
+
+		describe('processAggregates', () => {
+			let service: PayloadService;
+
+			const REDACT_STR = '**********';
+
+			const concealSchema = {
+				collections: {
+					test: {
+						collection: 'test',
+						primary: 'id',
+						fields: {
+							id: { type: 'integer', field: 'id', special: null },
+							name: { type: 'string', field: 'name', special: null },
+							secret: { type: 'string', field: 'secret', special: ['conceal'] },
+						},
+					},
+				},
+				relations: [],
+			} as unknown as SchemaOverview;
+
+			beforeEach(() => {
+				service = new PayloadService('test', {
+					knex: db,
+					schema: concealSchema,
+				});
+			});
+
+			it('redacts concealed fields in aggregate results', async () => {
+				const payload: Record<string, unknown>[] = [{ 'min->secret': 'actual-secret' }];
+
+				await service.processAggregates(payload);
+
+				expect(payload[0]!['min']).toMatchObject({ secret: REDACT_STR });
+			});
+
+			it('redacts concealed fields with a null value', async () => {
+				const payload: Record<string, unknown>[] = [{ 'max->secret': null }];
+
+				await service.processAggregates(payload);
+
+				expect(payload[0]!['max']).toMatchObject({ secret: null });
+			});
+
+			it('does not modify non-special fields', async () => {
+				const payload: Record<string, unknown>[] = [{ 'count->name': 42 }];
+
+				await service.processAggregates(payload);
+
+				expect(payload[0]!['count']).toMatchObject({ name: 42 });
+			});
+
+			it('removes the flat arrow-delimited keys from the payload', async () => {
+				const payload: Record<string, unknown>[] = [{ 'min->secret': 'actual-secret' }];
+
+				await service.processAggregates(payload);
+
+				expect(payload[0]).not.toHaveProperty('min->secret');
+			});
+
+			it('handles multiple aggregate operations on the same concealed field', async () => {
+				const payload: Record<string, unknown>[] = [{ 'min->secret': 'min-value', 'max->secret': 'max-value' }];
+
+				await service.processAggregates(payload);
+
+				expect(payload[0]!['min']).toMatchObject({ secret: REDACT_STR });
+				expect(payload[0]!['max']).toMatchObject({ secret: REDACT_STR });
+			});
+
+			it('preserves all fields when multiple fields share the same aggregate operation', async () => {
+				const payload: Record<string, unknown>[] = [{ 'min->secret': 'actual-secret', 'min->name': 'Alice' }];
+
+				await service.processAggregates(payload);
+
+				expect(payload[0]!['min']).toMatchObject({ secret: REDACT_STR, name: 'Alice' });
+			});
+
+			it('leaves plain aggregate keys untouched', async () => {
+				// When count(*) is used, the DB returns { count: '1' } and not { 'count->*': '1' }
+				const payload: Record<string, unknown>[] = [{ count: '1' }];
+
+				await service.processAggregates(payload);
+
+				expect(payload).toMatchObject([{ count: '1' }]);
 			});
 		});
 	});

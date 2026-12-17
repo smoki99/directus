@@ -52,6 +52,10 @@ const allowedEnvironmentVars = [
 	'IMPORT_IP_DENY_LIST',
 	'CONTENT_SECURITY_POLICY_.+',
 	'HSTS_.+',
+	'CROSS_ORIGIN_OPENER_POLICY_ENABLED',
+	'CROSS_ORIGIN_OPENER_POLICY',
+	'AUTH_.+_REDIRECT_ALLOW_LIST',
+	'OPENAPI_ENABLED',
 	// hashing
 	'HASH_.+',
 	// cors
@@ -205,6 +209,11 @@ const defaults: Record<string, any> = {
 	MAX_RELATIONAL_DEPTH: 10,
 	MAX_BATCH_MUTATION: Infinity,
 	ROBOTS_TXT: 'User-agent: *\nDisallow: /',
+
+	CROSS_ORIGIN_OPENER_POLICY_ENABLED: true,
+	CROSS_ORIGIN_OPENER_POLICY: 'same-origin-allow-popups',
+
+	OPENAPI_ENABLED: true,
 
 	DB_EXCLUDE_TABLES: 'spatial_ref_sys,sysdiagrams',
 

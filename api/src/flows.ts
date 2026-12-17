@@ -23,6 +23,7 @@ import { BaseException } from '@directus/exceptions';
 import logger from './logger.js';
 import { getMessenger } from './messenger.js';
 import { ActivityService } from './services/activity.js';
+import { AuthorizationService } from './services/authorization.js';
 import * as services from './services/index.js';
 import { FlowsService } from './services/flows.js';
 import { RevisionsService } from './services/revisions.js';
@@ -34,9 +35,28 @@ import { mapValuesDeep } from './utils/map-values-deep.js';
 
 let flowManager: FlowManager | undefined;
 
+const redactedNames = [
+	'authorization',
+	'cookie',
+	'access_token',
+	'refresh_token',
+	'password',
+	'token',
+	'tfa_secret',
+	'external_identifier',
+	'auth_data',
+];
+
 const redactLogs = fastRedact({
 	censor: '--redacted--',
-	paths: ['*.headers.authorization', '*.access_token', '*.headers.cookie'],
+	paths: redactedNames.flatMap((name) => [
+		`*.${name}`,
+		`*.headers.${name}`,
+		`*.query.${name}`,
+		`*.body.${name}`,
+		`*.payload.${name}`,
+		`*.data.${name}`,
+	]),
 	serialize: false,
 });
 
@@ -236,9 +256,12 @@ class FlowManager {
 
 				this.webhookFlowHandlers[`${method}-${flow.id}`] = handler;
 			} else if (flow.trigger === 'manual') {
-				const handler = (data: unknown, context: Record<string, unknown>) => {
+				const handler = async (data: unknown, context: Record<string, unknown>) => {
 					const enabledCollections = flow.options?.['collections'] ?? [];
-					const targetCollection = (data as Record<string, any>)?.['body'].collection;
+					const requireSelection = flow.options?.['requireSelection'] ?? true;
+					const body = (data as { body?: Record<string, unknown> })?.['body'];
+					const targetCollection = body?.['collection'] as string | undefined;
+					const targetKeys = body?.['keys'];
 
 					if (!targetCollection) {
 						logger.warn(`Manual trigger requires "collection" to be specified in the payload`);
@@ -254,6 +277,29 @@ class FlowManager {
 						logger.warn(`Specified collection must be one of: ${enabledCollections.join(', ')}.`);
 						throw new exceptions.ForbiddenException();
 					}
+
+					if (!targetKeys || !Array.isArray(targetKeys)) {
+						logger.warn(`Manual trigger requires "keys" to be specified in the payload`);
+						throw new exceptions.ForbiddenException();
+					}
+
+					if (requireSelection && targetKeys.length === 0) {
+						logger.warn(`Manual trigger requires at least one key to be specified in the payload`);
+						throw new exceptions.ForbiddenException();
+					}
+
+					const accountability = context?.['accountability'] as Accountability | undefined;
+
+					if (!accountability) {
+						logger.warn(`Manual flows are only triggerable when authenticated`);
+						throw new exceptions.ForbiddenException();
+					}
+
+					// Only trigger flows for items the accountability is allowed to read (no-op for admins)
+					const database = (context['database'] as Knex) ?? getDatabase();
+					const schema = (context['schema'] as SchemaOverview) ?? (await getSchema({ database }));
+					const authorizationService = new AuthorizationService({ accountability, knex: database, schema });
+					await authorizationService.checkAccess('read', targetCollection, targetKeys);
 
 					if (flow.options['async']) {
 						this.executeFlow(flow, data, context);
@@ -395,7 +441,11 @@ class FlowManager {
 
 		const handler = this.operations[operation.type]!;
 
-		const options = applyOptionsData(operation.options, keyedData);
+		// Redact sensitive values before they reach the log operation (options and stored step data)
+		// fast-redact's types claim string; with serialize:false it returns the redacted object
+		const operationData = (operation.type === 'log' ? redactLogs(keyedData) : keyedData) as Record<string, any>;
+
+		const options = applyOptionsData(operation.options, operationData);
 
 		try {
 			let result = await handler(options, {

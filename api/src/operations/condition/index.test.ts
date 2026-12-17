@@ -1,6 +1,11 @@
+import { FailedValidationException } from '@directus/exceptions';
+import type { OperationContext } from '@directus/types';
 import { describe, expect, test } from 'vitest';
 
 import config from './index.js';
+
+// Cast needed: OperationContext requires fields the operation handler never reads
+const asContext = (data: Record<string, unknown>) => ({ data }) as unknown as OperationContext;
 
 describe('Operations / Condition', () => {
 	test('returns null when condition passes', () => {
@@ -14,10 +19,10 @@ describe('Operations / Condition', () => {
 			status: true,
 		};
 
-		expect(config.handler({ filter }, { data } as any)).toBe(null);
+		expect(config.handler({ filter }, asContext(data))).toBe(null);
 	});
 
-	test('throws error array when conditions fails', () => {
+	test('throws sanitized validation errors when conditions fails', () => {
 		const filter = {
 			status: {
 				_eq: true,
@@ -28,17 +33,24 @@ describe('Operations / Condition', () => {
 			status: false,
 		};
 
-		expect.assertions(2); // ensure catch block is reached
+		expect.assertions(4); // ensure catch block is reached
 
 		try {
-			config.handler({ filter }, { data } as any);
-		} catch (err: any) {
-			expect(err).toHaveLength(1);
-			expect(err[0]!.message).toBe(`"status" must be [true]`);
+			config.handler({ filter }, asContext(data));
+		} catch (err) {
+			const errors = err as FailedValidationException[];
+			expect(Array.isArray(errors)).toBe(true);
+			expect(errors).toHaveLength(1);
+			expect(errors[0]).toBeInstanceOf(FailedValidationException);
+			expect((errors[0] as FailedValidationException).extensions).toMatchObject({
+				field: 'status',
+				type: 'eq',
+				valid: true,
+			});
 		}
 	});
 
-	test('throws error array when condition is checking for a field that is not included in data', () => {
+	test('throws sanitized validation errors when condition is checking for a field that is not included in data', () => {
 		const filter = {
 			status: {
 				_eq: true,
@@ -47,13 +59,19 @@ describe('Operations / Condition', () => {
 
 		const data = {};
 
-		expect.assertions(2); // ensure catch block is reached
+		expect.assertions(4); // ensure catch block is reached
 
 		try {
-			config.handler({ filter }, { data } as any);
-		} catch (err: any) {
-			expect(err).toHaveLength(1);
-			expect(err[0]!.message).toBe(`"status" is required`);
+			config.handler({ filter }, asContext(data));
+		} catch (err) {
+			const errors = err as FailedValidationException[];
+			expect(Array.isArray(errors)).toBe(true);
+			expect(errors).toHaveLength(1);
+			expect(errors[0]).toBeInstanceOf(FailedValidationException);
+			expect((errors[0] as FailedValidationException).extensions).toMatchObject({
+				field: 'status',
+				type: 'required',
+			});
 		}
 	});
 });

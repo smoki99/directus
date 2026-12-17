@@ -2,6 +2,7 @@ import argon2 from 'argon2';
 import Busboy from 'busboy';
 import { Router } from 'express';
 import Joi from 'joi';
+import { resolveLoginRedirect } from '../auth/utils/resolve-login-redirect.js';
 import { flushCaches } from '../cache.js';
 import {
 	ForbiddenException,
@@ -20,17 +21,20 @@ import { sanitizeQuery } from '../utils/sanitize-query.js';
 
 const router = Router();
 
+const RandomStringSchema = Joi.object<{ length: number }>({
+	length: Joi.number().integer().min(1).max(500).default(32),
+});
+
 router.get(
 	'/random/string',
 	asyncHandler(async (req, res) => {
 		const { nanoid } = await import('nanoid');
 
-		if (req.query && req.query['length'] && Number(req.query['length']) > 500)
-			throw new InvalidQueryException(`"length" can't be more than 500 characters`);
+		const { error, value } = RandomStringSchema.validate(req.query, { allowUnknown: true });
 
-		const string = nanoid(req.query?.['length'] ? Number(req.query['length']) : 32);
+		if (error) throw new InvalidQueryException(error.message);
 
-		return res.json({ data: string });
+		return res.json({ data: nanoid(value.length) });
 	})
 );
 
@@ -182,6 +186,29 @@ router.post(
 
 		res.status(200).end();
 	})
+);
+
+router.post(
+	'/resolve-redirect',
+	asyncHandler(async (req, res) => {
+		if (!req.body?.redirect) {
+			throw new InvalidPayloadException(`"redirect" is required`);
+		}
+
+		if (req.body?.provider && typeof req.body.provider !== 'string') {
+			throw new InvalidPayloadException(`"provider" must be a string`);
+		}
+
+		try {
+			const resolved = resolveLoginRedirect(req.body.redirect, {
+				provider: req.body.provider,
+			});
+
+			return res.json({ data: resolved });
+		} catch {
+			throw new InvalidPayloadException(`Invalid "redirect" provided`);
+		}
+	}),
 );
 
 export default router;
