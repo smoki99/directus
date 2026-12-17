@@ -107,6 +107,19 @@ router.patch(
 			schema: req.schema,
 		});
 
+		// Only admins, or the owner of the preset, may (re)assign the `user` field:
+		// otherwise any authenticated user can hand their presets to another user
+		const requestedUsers = Array.isArray(req.body)
+			? req.body.map((preset) => preset?.['user'])
+			: [req.body?.['data']?.['user']];
+
+		if (
+			req.accountability?.admin !== true &&
+			requestedUsers.some((user) => user && user !== req.accountability?.user)
+		) {
+			throw new ForbiddenException();
+		}
+
 		let keys: PrimaryKey[] = [];
 
 		if (Array.isArray(req.body)) {
@@ -141,6 +154,13 @@ router.patch(
 			accountability: req.accountability,
 			schema: req.schema,
 		});
+		if (
+			req.accountability?.admin !== true &&
+			req.body?.['user'] &&
+			req.body['user'] !== req.accountability?.user
+		) {
+			throw new ForbiddenException();
+		}
 
 		const primaryKey = await service.updateOne(req.params['pk']!, req.body);
 

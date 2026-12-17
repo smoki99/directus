@@ -11,7 +11,7 @@ const schema = {
 			fields: {
 				id: { type: 'uuid', field: 'id', special: null },
 				text: { type: 'text', field: 'text', special: null },
-				string: { type: 'string', field: 'string', special: null },
+				string: { type: 'string', field: 'string', special: [] },
 				float: { type: 'float', field: 'float', special: null },
 				integer: { type: 'integer', field: 'integer', special: null },
 				secret: { type: 'string', field: 'secret', special: ['conceal'] },
