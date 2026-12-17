@@ -3,22 +3,24 @@
 ####################################################################################################
 ## Build Packages
 
-FROM node:18-alpine AS builder
+FROM node:24-alpine AS builder
 WORKDIR /directus
 
 ENV NODE_OPTIONS=--max-old-space-size=8192
 
 COPY package.json .
-RUN corepack enable && corepack prepare
+RUN corepack enable && corepack prepare pnpm@8.3.1 --activate
 
 COPY pnpm-lock.yaml .
-RUN pnpm fetch
+COPY patches/ patches/
+RUN pnpm fetch --engine-strict=false
 COPY . .
-RUN pnpm install --recursive --offline --frozen-lockfile
+RUN pnpm install --recursive --offline --frozen-lockfile --engine-strict=false
 
 RUN : \
 	&& npm_config_workspace_concurrency=1 pnpm run build \
 	&& pnpm --filter directus deploy --prod dist \
+	&& rm -rf dist/node_modules/.pnpm/*esbuild* \
 	&& cd dist \
 	&& pnpm pack \
 	&& tar -zxvf *.tgz package/package.json \

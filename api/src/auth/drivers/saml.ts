@@ -175,10 +175,10 @@ export function createSAMLAuthRouter(providerName: string) {
 
 			try {
 				const { sp, idp } = getAuthProvider(providerName) as SAMLAuthDriver;
-				const { extract } = await sp.parseLoginResponse(idp, 'post', req);
+				const { extract } = await sp.parseLoginResponse(idp, 'post', req as any);
 
 				const authService = new AuthenticationService({ accountability: req.accountability, schema: req.schema });
-				const { accessToken, refreshToken, expires } = await authService.login(providerName, extract.attributes);
+				const { accessToken, refreshToken, expires } = await authService.login(providerName, extract.attributes as Record<string, any>);
 
 				res.locals['payload'] = {
 					data: {
