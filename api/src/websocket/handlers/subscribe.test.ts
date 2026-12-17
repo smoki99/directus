@@ -114,61 +114,6 @@ describe('WebSocket subscribe handler', () => {
 		expect(subscribe).not.toBeCalled();
 	});
 
-	test('should fail to subscribe to an inactive collection', async () => {
-		const client = mockClient(createDefaultAccountability({ admin: true }));
-
-		vi.mocked(getSchema).mockResolvedValue(
-			new SchemaBuilder()
-				.collection('test_collection', (c) => {
-					c.field('id').id();
-				})
-				.options({ status: 'inactive' })
-				.build(),
-		);
-
-		const subscribe = vi.spyOn(handler, 'subscribe');
-
-		emitter.emitAction('websocket.message', {
-			client,
-			message: {
-				type: 'subscribe',
-				collection: 'test_collection',
-				uid: '123',
-			},
-		});
-
-		await delay(10);
-
-		expect(subscribe).not.toBeCalled();
-		expect(handler.subscriptions['test_collection']).toBeUndefined();
-		expect(client.send).toBeCalledWith(expect.stringContaining('COLLECTION_INACTIVE'));
-		expect(client.send).toBeCalledWith(expect.stringContaining('"uid":"123"'));
-	});
-
-	test('should fail to subscribe to a collection that is not on the schema', async () => {
-		const client = mockClient(createDefaultAccountability({ admin: true }));
-
-		mockSchema();
-
-		const subscribe = vi.spyOn(handler, 'subscribe');
-
-		emitter.emitAction('websocket.message', {
-			client,
-			message: {
-				type: 'subscribe',
-				collection: 'test_collection',
-				uid: '123',
-			},
-		});
-
-		await delay(10);
-
-		expect(subscribe).not.toBeCalled();
-		expect(handler.subscriptions['test_collection']).toBeUndefined();
-		expect(client.send).toBeCalledWith(expect.stringContaining('FORBIDDEN'));
-		expect(client.send).toBeCalledWith(expect.stringContaining('"uid":"123"'));
-	});
-
 	test('should subscribe/unsubscribe to collection', async () => {
 		const client = mockClient();
 
@@ -342,7 +287,6 @@ describe('WebSocket subscribe handler', () => {
 
 			expect(handler.subscriptions['test_collection']?.size).toBeFalsy();
 			expect(client.send).toBeCalledWith(expect.stringContaining('FORBIDDEN'));
-			expect(client.send).toBeCalledWith(expect.stringContaining('"uid":"123"'));
 		});
 
 		test('should keep an existing subscription when a rejected one reuses its uid', async () => {

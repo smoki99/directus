@@ -177,7 +177,7 @@ describe('resolveLoginRedirect', () => {
 			});
 
 			test('allows matching default port', () => {
-				expect(resolveLoginRedirect(`https://directus.example.com:443/admin`)).toBe(`${PUBLIC_URL}/admin`);
+				expect(resolveLoginRedirect(`https://directus.app:443/admin`)).toBe(`${PUBLIC_URL}/admin`);
 			});
 
 			test('allows matching custom port', () => {

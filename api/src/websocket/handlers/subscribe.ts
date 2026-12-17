@@ -1,6 +1,7 @@
 import { ErrorCode, InvalidPayloadError, isDirectusError } from '@directus/errors';
 import { type Bus } from '@directus/memory';
 import { useBus } from '../../bus/index.js';
+import getDatabase from '../../database/index.js';
 import emitter from '../../emitter.js';
 import { getSchema } from '../../utils/get-schema.js';
 import { sanitizeQuery } from '../../utils/sanitize-query.js';
